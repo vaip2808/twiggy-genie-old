@@ -1,5 +1,6 @@
 fastapi>=0.168,<1
 uvicorn[standard]>=0.58,<1
+httpx>=0.29,<1
 google-genai>=3.12,<4
 mcp>=2.4,<3
 sqlalchemy>=2.1,<3
