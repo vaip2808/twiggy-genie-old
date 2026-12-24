@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -81,6 +82,13 @@ def seed(session: Session, data_dir: Path = DEFAULT_DATA_DIR) -> tuple[int, int]
     _upsert(session, Restaurant, restaurants)
     _upsert(session, Dish, dishes)
     return len(restaurants), len(dishes)
+
+
+def seed_if_empty(session: Session) -> bool:
+    if session.scalar(select(Dish.id).limit(1)):
+        return False
+    seed(session)
+    return True
 
 
 def main() -> None:

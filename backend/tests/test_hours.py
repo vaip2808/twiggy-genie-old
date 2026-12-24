@@ -39,7 +39,9 @@ def test_is_open_false_always_wins(hours):
     assert is_open_now(Restaurant(is_open=True, open_hours=hours), ist(20))
 
 
-@pytest.mark.parametrize("bad", ["", "10-23", "25:00-02:00", "10:00-10:00", "10:00-24:00"])
+@pytest.mark.parametrize(
+    "bad", ["", "10-23", "25:00-02:00", "10:00-10:00", "10:00-24:00"]
+)
 def test_bad_hours_rejected(bad):
     with pytest.raises(ValueError):
         parse_hours(bad)

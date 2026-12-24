@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.clock import get_now
+from app.config import get_settings
 from app.db import get_db
 from app.errors import Unauthorized
 from app.models import User
@@ -33,3 +34,11 @@ def get_current_user(db: Db, token: Token, now: Now) -> User:
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def client_address(request: Request) -> str:
+    header = get_settings().client_ip_header
+    return (header and request.headers.get(header)) or request.client.host
+
+
+ClientAddress = Annotated[str, Depends(client_address)]

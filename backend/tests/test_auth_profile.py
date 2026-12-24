@@ -33,7 +33,8 @@ def test_signup_login_and_profile(client, signup):
     created = signup()
     assert created.status_code == 201
     login = client.post(
-        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse"}
+        "/api/auth/login",
+        json={"email": "asha@example.com", "password": "correct horse"},
     )
     assert login.status_code == 200
     lat, lng = CITY_CENTRES["Pune"]

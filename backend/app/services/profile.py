@@ -4,6 +4,7 @@ from app.domain import CITY_CENTRES
 from app.errors import InvalidInput
 from app.models import User
 from app.schemas import ProfilePatch
+from app.services.confirmations import cancel_open_confirmations, lock_user
 from app.services.dietary import normalise_allergens
 from app.services.eta import distance_km
 
@@ -23,6 +24,7 @@ def resolve_location(
 
 
 def update_profile(db: Session, user: User, patch: ProfilePatch) -> User:
+    lock_user(db, user)
     changes = patch.model_dump(exclude_unset=True)
     lat, lng = changes.pop("lat", None), changes.pop("lng", None)
 
@@ -41,5 +43,7 @@ def update_profile(db: Session, user: User, patch: ProfilePatch) -> User:
 
     for name, value in changes.items():
         setattr(user, name, value)
+    # A preview made for the old profile must not be ordered.
+    cancel_open_confirmations(db, user)
     db.commit()
     return user

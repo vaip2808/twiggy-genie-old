@@ -4,9 +4,11 @@ class DomainError(Exception):
     status = 400
     code = "bad_request"
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, code: str | None = None, **details):
         super().__init__(message)
         self.message = message
+        self.code = code or self.code
+        self.details = details
 
 
 class NotFound(DomainError):
@@ -27,3 +29,13 @@ class Unauthorized(DomainError):
 class InvalidInput(DomainError):
     status = 422
     code = "invalid_input"
+
+
+class TooManyRequests(DomainError):
+    status = 429
+    code = "too_many_requests"
+
+
+class Unavailable(DomainError):
+    status = 503
+    code = "unavailable"

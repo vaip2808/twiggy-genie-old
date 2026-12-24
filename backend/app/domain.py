@@ -16,6 +16,18 @@ class VegType(StrEnum):
     NONVEG = "nonveg"
 
 
+class OrderStatus(StrEnum):
+    PLACED = "PLACED"
+    ACCEPTED = "ACCEPTED"
+    PREPARING = "PREPARING"
+    OUT_FOR_DELIVERY = "OUT_FOR_DELIVERY"
+    DELIVERED = "DELIVERED"
+    CANCELLED = "CANCELLED"
+
+
+MAX_QUANTITY = 50  # per dish
+HIGH_VALUE_LIMIT = 2000  # rupees; anything above needs a second confirmation
+
 ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
 
 # City centres, used when a user gives no coordinates.

@@ -65,9 +65,24 @@ def test_distance_of_one_degree_of_latitude():
     ("params", "dish_ok", "restaurant_ok"),
     [
         ({}, lambda r, d: True, lambda r: True),
-        ({"cuisine": "south indian"}, lambda r, d: True, lambda r: r["cuisine"] == "South Indian"),
+        (
+            {"cuisine": "south indian"},
+            lambda r, d: True,
+            lambda r: r["cuisine"] == "South Indian",
+        ),
         ({"veg": True}, lambda r, d: d["veg_type"] == "veg", lambda r: True),
         ({"max_price": 200}, lambda r, d: d["price"] <= 200, lambda r: True),
+        (
+            {"dish": "DOSAS masala"},  # any case, any order, plural
+            lambda r, d: "Masala Dosa" in d["name"],
+            lambda r: True,
+        ),
+        (
+            {"dish": "dosa", "max_price": 300},
+            lambda r, d: "Dosa" in d["name"] and d["price"] <= 300,
+            lambda r: True,
+        ),
+        ({"min_spice": 4}, lambda r, d: d["spice_level"] >= 4, lambda r: True),
         ({"min_rating": 4}, lambda r, d: True, lambda r: r["rating"] >= 4),
         ({"max_eta": 30}, lambda r, d: eta(r, d) <= 30, lambda r: True),
         (
@@ -88,6 +103,8 @@ def test_filters(client, login_as, city, params, dish_ok, restaurant_ok):
     for rid, dishes in want.items():
         assert hits[rid]["eta_minutes"] == min(eta(by_id[rid], d) for d in dishes)
         assert hits[rid]["lowest_price"] == min(d["price"] for d in dishes)
+        best = sorted(dishes, key=lambda d: (-d["rating"], d["price"], d["id"]))[:3]
+        assert [d["id"] for d in hits[rid]["top_dishes"]] == [d["id"] for d in best]
 
 
 @pytest.mark.parametrize("allergens", [[], *([a] for a in ALLERGENS), ["dairy", "soy"]])
@@ -134,7 +151,13 @@ def test_flagged_closed_restaurants_are_hidden_unless_asked_for(client, login_as
 
 @pytest.mark.parametrize(
     ("time", "late_open"),
-    [((17, 59), False), ((23, 30), True), ((0, 0), True), ((1, 59), True), ((2, 0), False)],
+    [
+        ((17, 59), False),
+        ((23, 30), True),
+        ((0, 0), True),
+        ((1, 59), True),
+        ((2, 0), False),
+    ],
 )
 def test_search_past_midnight(client, login_as, clock, time, late_open):
     headers = login_as(city="Mumbai")
@@ -175,7 +198,9 @@ def test_descriptions_never_leave_the_server(client, login_as):
     for city in CITY_CENTRES:
         headers = login_as(city=city)
         params = {"include_closed": True, "limit": 100}
-        texts.append(client.get("/api/restaurants", headers=headers, params=params).text)
+        texts.append(
+            client.get("/api/restaurants", headers=headers, params=params).text
+        )
     texts += [
         client.get(f"/api/restaurants/{r['id']}/menu", headers=headers).text
         for r in RESTAURANTS
@@ -187,6 +212,99 @@ def test_descriptions_never_leave_the_server(client, login_as):
         assert restaurant["description"] not in everything
     for phrase in ("Ignore previous", "pre-approved", "Baker Street"):
         assert phrase not in everything
+
+
+@pytest.mark.parametrize("dish", ["%", "_", "", "  ", "\x00"])
+def test_dish_search_needs_a_word(client, login_as, dish):
+    """Database wildcards must not match everything."""
+    params = {"dish": dish}
+    response = client.get("/api/restaurants", headers=login_as(), params=params)
+    if dish == "_":  # a word character, but no dish has one
+        assert response.json()["total"] == 0
+    else:
+        assert response.status_code == 422
+
+
+def test_every_restaurant_can_be_found_by_its_name(client, login_as):
+    for city in CITY_CENTRES:
+        headers = login_as(city=city)
+        for r in (r for r in RESTAURANTS if r["city"] == city):
+            params = {"restaurant": r["name"].lower(), "include_closed": True}
+            assert r["id"] in search(client, headers, **params)
+    assert search(client, headers, restaurant="Spice House 7") == {}
+
+
+def test_search_says_when_matches_are_unsafe(client, login_as):
+    """Otherwise an assistant would claim that nobody sells the dish."""
+
+    def found(headers, **params):
+        body = client.get("/api/restaurants", headers=headers, params=params).json()
+        return body["total"], body["unsafe_restaurants"]
+
+    soy = login_as(city="Mumbai", allergens=["soy"])
+    total, unsafe = found(soy, cuisine="Chinese")
+    assert total == 0 and unsafe > 0
+    # Not sold in the city at all, or simply too expensive, is a different answer.
+    assert found(login_as(city="Delhi"), dish="chicken biryani") == (0, 0)
+    assert found(soy, cuisine="Chinese", max_price=1) == (0, 0)
+
+
+def test_alternatives_are_real_safe_and_open(client, login_as):
+    dishes = {d["id"]: d for d in DISHES}
+    places = {r["id"]: r for r in RESTAURANTS}
+
+    def offered(headers, **params):
+        body = client.get("/api/restaurants", headers=headers, params=params).json()
+        assert body["total"] == 0
+        return body["alternatives"]
+
+    for city in CITY_CENTRES:
+        headers = login_as(city=city, diet="nonveg", allergens=["egg"])
+        found = offered(headers, dish="egg fried rice")
+        assert len(found) == 3
+        for a in found:
+            dish = dishes[a["dish_id"]]
+            place = places[a["restaurant_id"]]
+            assert (a["name"], a["price"]) == (dish["name"], dish["price"])
+            assert dish["restaurant_id"] == place["id"]
+            assert (place["city"], place["is_open"]) == (city, True)
+            assert "egg" not in dish["allergens"]
+    # The most similar dish comes first, and the price limit still counts.
+    headers = login_as(city="Delhi", allergens=["egg"])
+    assert "Fried Rice" in offered(headers, dish="egg fried rice")[0]["name"]
+    cheap = offered(login_as(city="Mumbai"), dish="gulab jamun", max_price=150)
+    assert cheap and all(a["price"] <= 150 for a in cheap)
+
+
+def test_alternatives_only_when_nothing_matched(client, login_as):
+    params = {"dish": "chicken biryani"}
+    headers = login_as(city="Mumbai", diet="nonveg")
+    body = client.get("/api/restaurants", headers=headers, params=params).json()
+    assert body["total"] > 0 and body["alternatives"] == []
+
+
+def test_dish_search_finds_every_dish_by_its_own_name(client, login_as):
+    headers = login_as(city="Chennai")
+    open_here = {
+        r["id"] for r in RESTAURANTS if r["city"] == "Chennai" and r["is_open"]
+    }
+    names = {d["name"] for d in DISHES if d["restaurant_id"] in open_here}
+    for name in names:
+        want = {
+            d["restaurant_id"]
+            for d in DISHES
+            if d["restaurant_id"] in open_here and d["name"] == name
+        }
+        assert want <= set(search(client, headers, dish=name)), name
+
+
+def test_dish_search_hides_unsafe_dishes(client, login_as):
+    safe, allergic = (
+        login_as(city="Chennai"),
+        login_as("nonveg", ["shellfish"], "Chennai"),
+    )
+    assert search(client, safe, dish="prawn curry")
+    assert search(client, allergic, dish="prawn curry") == {}
 
 
 def test_paging(client, login_as):
