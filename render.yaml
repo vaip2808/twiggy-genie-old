@@ -1,0 +1,21 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      # Secrets: Render asks for these, and they are never stored in this file.
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # The free Gemini quota covers about 100 chat messages a day.
+      - key: CHAT_TOTAL_PER_DAY
+        value: "100"
+      - key: CHAT_PER_DAY
+        value: "40"
